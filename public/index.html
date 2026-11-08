@@ -4,22 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#171c18">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icon-192.png">
   <title>AstraDrop</title>
-  <link rel="stylesheet" href="/style.css?v=4">
-  <script src="/app.js?v=4" defer></script>
+  <link rel="stylesheet" href="/style.css?v=5">
+  <script src="/app.js?v=5" defer></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="AstraDrop home"><span class="brand-mark" aria-hidden="true">a<span>↗</span></span>AstraDrop<span class="brand-dot">.</span></a>
-    <div class="header-actions"><button type="button" class="action-button" id="add-device">Add device</button><span class="network-badge" id="network"><span class="indicator"></span><span id="network-label">Connecting</span></span></div>
+    <div class="header-actions"><button type="button" class="action-button" id="install-app">Install</button><button type="button" class="action-button" id="add-device">Add device</button><span class="network-badge" id="network"><span class="indicator"></span><span id="network-label">Connecting</span></span></div>
   </header>
   <main>
-    <section class="intro" aria-labelledby="headline">
-      <h1 id="headline">Send files.<br><em>Or a message.</em></h1>
-    </section>
     <section class="discovery" aria-label="Nearby devices">
       <div class="section-heading"><h2>Devices <span id="device-count">00</span></h2></div>
-      <div class="orbit" aria-hidden="true"><div class="orbit-ring"></div><div class="orbit-ring inner"></div><span class="orbit-core">↗</span><span class="orbit-satellite"></span></div>
     <p id="status" role="status" aria-live="polite">Connecting…</p>
     <section aria-label="Devices on your network" id="devices"></section>
     <p id="empty">Open this page on your other device.</p>
@@ -37,6 +38,11 @@
       <p id="compose-error" class="form-error" role="alert"></p>
       <button class="primary-button" type="submit">Send</button>
     </form>
+  </dialog>
+  <dialog id="receive" class="receive-popup" aria-label="Incoming transfer"></dialog>
+  <dialog id="install" aria-labelledby="install-title">
+    <div class="section-heading"><h2 id="install-title">Install AstraDrop</h2><button type="button" class="icon-button" id="close-install" aria-label="Close">×</button></div>
+    <p id="install-instructions" class="compose-note"></p>
   </dialog>
   <dialog id="join" aria-labelledby="join-title">
     <div class="section-heading"><h2 id="join-title">Connect a device</h2><button type="button" class="icon-button" id="close-join" aria-label="Close">×</button></div>

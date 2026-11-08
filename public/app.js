@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = '4';
+const APP_VERSION = '5';
 
 const devices = document.querySelector('#devices');
 const status = document.querySelector('#status');
@@ -18,6 +18,9 @@ const compose = document.querySelector('#compose');
 const filesInput = document.querySelector('#files');
 const messageInput = document.querySelector('#message');
 const composeError = document.querySelector('#compose-error');
+const receiveDialog = document.querySelector('#receive');
+const incomingQueue = [];
+let activeReceipt;
 const CHUNK_SIZE = 16 * 1024 - 4;
 const MAX_FILE_SIZE = 256 * 1024 * 1024;
 let selectedPeer;
@@ -31,7 +34,8 @@ let probeTimer;
 
 function render() {
   devices.replaceChildren();
-  for (const peer of peers.values()) {
+  const connected = [...peers.values()].filter(peer => peer.online && peer.version === APP_VERSION);
+  for (const peer of connected) {
     const card = document.createElement('button');
     card.type = 'button';
     card.disabled = peer.online === false;
@@ -60,9 +64,8 @@ function render() {
     card.append(avatar, label, detail);
     devices.append(card);
   }
-  empty.hidden = peers.size > 0;
-  countLabel.textContent = String(peers.size).padStart(2, '0');
-  document.querySelector('.orbit').hidden = peers.size > 0;
+  empty.hidden = connected.length > 0 || socket?.readyState !== WebSocket.OPEN;
+  countLabel.textContent = String(connected.length).padStart(2, '0');
 }
 
 function connect() {
@@ -179,7 +182,7 @@ function pauseTransfers(peer) {
 function syncTransfers(peer) {
   for (const job of transfers.values()) {
     if (job.finished || !job.outgoing || (peer && job.peer !== peer) || peers.get(job.peer)?.online === false) continue;
-    if (!job.accepted) signal(job, { kind: 'offer', format: job.format, name: job.name, size: job.size });
+    if (!job.accepted) signal(job, { kind: 'offer', format: job.format, name: job.name, size: job.size, preview: job.preview });
     else if (job.format === 'text') signal(job, { kind: 'text', text: job.text });
     else if (job.sentAll) signal(job, { kind: 'end' });
   }
@@ -233,7 +236,8 @@ function createJob(peer, offer, outgoing) {
   job.done = new Promise(resolve => { job.resolveDone = resolve; });
   job.card = element('article', 'transfer-card');
   const title = element('h3', '', `${outgoing ? 'To' : 'From'} ${peers.get(peer)?.name || 'nearby device'}`);
-  const description = element('p', 'transfer-description', offer.format === 'file' ? `${offer.name} · ${bytesLabel(offer.size)}` : 'Text message');
+  const description = element('p', 'transfer-description', offer.format === 'file' ? offer.name : 'Text message');
+  const size = element('p', 'transfer-size', bytesLabel(offer.size));
   job.state = element('p', 'transfer-state', outgoing ? 'Waiting for acceptance…' : 'Would you like to receive this?');
   job.progress = element('progress');
   job.progress.max = Math.max(1, offer.size || 1);
@@ -241,7 +245,13 @@ function createJob(peer, offer, outgoing) {
   job.progress.setAttribute('aria-label', `${outgoing ? 'Sending' : 'Receiving'} progress`);
   job.controls = element('div', 'transfer-actions');
   job.controls.append(button('Cancel', () => fail(job, 'Cancelled.')));
-  job.card.append(title, description, job.state, job.progress, job.controls);
+  job.card.append(title, description, size, job.state, job.progress, job.controls);
+  if (!outgoing) {
+    const preview = offer.preview ? element('img', 'transfer-preview') : element('div', 'transfer-preview file-symbol', offer.format === 'text' ? 'Aa' : offer.name.split('.').pop().slice(0, 8).toUpperCase());
+    if (offer.preview) { preview.src = offer.preview; preview.alt = 'File thumbnail'; }
+    job.card.prepend(preview);
+    job.card.hidden = true;
+  }
   transferList.prepend(job.card);
   transfers.set(job.id, job);
   touch(job, 120000);
@@ -258,6 +268,7 @@ function updateProgress(job) {
 function finish(job, text, failed = false) {
   if (job.finished) return;
   job.finished = true;
+  releaseReceipt(job);
   job.success = !failed;
   clearTimeout(job.timer);
   clearTimeout(job.rtcTimer);
@@ -275,6 +286,57 @@ function finish(job, text, failed = false) {
   job.controls.replaceChildren(button('Dismiss', () => removeJob(job)));
   job.resolveDone(!failed);
   if (![...transfers.values()].some(item => item.accepted && !item.finished)) releaseWakeLock();
+}
+
+function showReceipt() {
+  if (activeReceipt) return;
+  let job;
+  while ((job = incomingQueue.shift())) {
+    if (job.finished || job.accepted) continue;
+    activeReceipt = job;
+    job.card.hidden = false;
+    receiveDialog.replaceChildren(element('h2', 'receive-heading', job.format === 'file' ? 'Incoming file' : 'Incoming message'), job.card);
+    receiveDialog.showModal();
+    return;
+  }
+}
+
+function releaseReceipt(job) {
+  if (activeReceipt !== job) return;
+  job.card.hidden = false;
+  transferList.prepend(job.card);
+  receiveDialog.close();
+  activeReceipt = null;
+  queueMicrotask(showReceipt);
+}
+
+receiveDialog.addEventListener('cancel', event => {
+  event.preventDefault();
+  if (activeReceipt) fail(activeReceipt, 'Declined.');
+});
+
+function makePreview(file) {
+  if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type) || file.size > 8 * 1024 * 1024) return Promise.resolve(undefined);
+  return new Promise(resolve => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    let ended = false;
+    const done = value => { if (ended) return; ended = true; clearTimeout(timer); URL.revokeObjectURL(url); image.src = ''; resolve(value); };
+    const timer = setTimeout(() => done(), 1500);
+    image.onerror = () => done();
+    image.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        const ratio = Math.min(1, 240 / Math.max(image.naturalWidth, image.naturalHeight));
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * ratio));
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * ratio));
+        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+        const data = canvas.toDataURL('image/jpeg', .6);
+        done(data.length <= 16000 ? data : undefined);
+      } catch { done(); }
+    };
+    image.src = url;
+  });
 }
 
 function fail(job, text) {
@@ -515,16 +577,20 @@ async function handleSignal(peer, data) {
       return;
     }
     const name = typeof data.name === 'string' ? data.name.replace(/[\\/\u0000-\u001f]/g, '_').slice(0, 200) : 'download';
-    const job = createJob(peer, { id: data.id, format: data.format, size: data.size, name: name || 'download' }, false);
+    const preview = typeof data.preview === 'string' && data.preview.length <= 16000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(data.preview) ? data.preview : undefined;
+    const job = createJob(peer, { id: data.id, format: data.format, size: data.size, name: name || 'download', preview }, false);
     job.controls.replaceChildren(button('Accept', () => {
       if (job.finished || job.accepted) return;
       job.accepted = true;
+      releaseReceipt(job);
       job.controls.replaceChildren(button('Cancel', () => fail(job, 'Cancelled.')));
       job.state.textContent = 'Connecting to sender…';
       touch(job);
       holdWakeLock();
       try { signal(job, { kind: 'accept' }); } catch (error) { fail(job, error.message); }
     }), button('Decline', () => fail(job, 'Declined.')));
+    incomingQueue.push(job);
+    showReceipt();
     return;
   }
   const job = transfers.get(data.id);
@@ -615,7 +681,10 @@ document.querySelector('#send-form').addEventListener('submit', async event => {
     if (!peers.has(peer) || socket?.readyState !== WebSocket.OPEN) break;
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
     const job = createJob(peer, { ...item, id }, true);
-    try { signal(job, { kind: 'offer', format: job.format, name: job.name, size: job.size }); }
+    try {
+      if (job.file) job.preview = await makePreview(job.file);
+      if (!job.finished) signal(job, { kind: 'offer', format: job.format, name: job.name, size: job.size, preview: job.preview });
+    }
     catch (error) { fail(job, error.message); }
     if (!await job.done) break;
   } } finally {
@@ -653,6 +722,27 @@ document.querySelector('#add-device').addEventListener('click', () => {
   document.querySelector('#join-status').textContent = '';
   joinDialog.showModal();
 });
+
+let installPrompt;
+const installDialog = document.querySelector('#install');
+const installButton = document.querySelector('#install-app');
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+installButton.hidden = standalone();
+window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; installButton.hidden = false; });
+window.addEventListener('appinstalled', () => { installButton.hidden = true; installPrompt = null; });
+document.querySelector('#close-install').addEventListener('click', () => installDialog.close());
+installButton.addEventListener('click', async () => {
+  if (installPrompt) { await installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; return; }
+  document.querySelector('#install-instructions').textContent = !isSecureContext
+    ? 'Open the secure HTTPS address on this device first, then tap Install.'
+    : /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+      ? 'In Safari, tap Share, then Add to Home Screen. Enable Open as Web App if offered, then tap Add.'
+      : 'In Chrome, open the browser menu and choose Install app or Add to Home screen. If Mi Browser does not offer installation, open this address in Chrome.';
+  installDialog.showModal();
+});
+if ('serviceWorker' in navigator && isSecureContext) {
+  navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(error => console.warn('Offline setup unavailable', error));
+}
 
 window.addEventListener('beforeunload', event => {
   if ([...transfers.values()].some(job => !job.finished)) { event.preventDefault(); event.returnValue = ''; }

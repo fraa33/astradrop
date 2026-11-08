@@ -2,7 +2,6 @@
 * { box-sizing: border-box; }
 body { margin: 0; min-height: 100svh; display: flex; flex-direction: column; -webkit-font-smoothing: antialiased; }
 header { padding: 1.8rem 5%; }
-h1 { margin: 0; font-size: clamp(2.8rem, 6vw, 5rem); font-weight: 450; line-height: 1.08; letter-spacing: -.065em; }
 p { line-height: 1.6; }
 #empty { color: var(--muted); }
 main { flex: 1; padding: 2.3rem 1.5rem 0; width: 100%; max-width: 1050px; margin: auto; text-align: center; }
@@ -25,17 +24,10 @@ footer { display: flex; align-items: center; justify-content: center; margin: 2r
 .network-badge { display: inline-flex; align-items: center; gap: .5rem; font-size: .72rem; padding: .6rem .85rem; border: 1px solid var(--line); border-radius: 50px; white-space: nowrap; }
 .indicator { display: inline-block; width: 6px; height: 6px; background: var(--muted); border-radius: 50%; }
 [data-connected="true"] .indicator { background: var(--accent); box-shadow: 0 0 0 4px var(--soft); }
-.intro { padding: .5rem 0 2.5rem; }
-h1 em { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; letter-spacing: -.055em; color: var(--accent); }
 .discovery { background: var(--panel); border: 1px solid var(--line); border-radius: 24px; padding: 1.4rem 1.6rem 0; box-shadow: 0 14px 45px -30px #19241730; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; text-align: left; }
 h2 { font-size: .85rem; font-weight: 550; margin: 0; }
 #device-count { display: inline-block; margin-left: .4rem; color: var(--muted); font-size: .65rem; border: 1px solid var(--line); border-radius: 6px; padding: .15rem .35rem; }
-.orbit { width: 160px; height: 130px; position: relative; display: grid; place-items: center; margin: 1.2rem auto 0; }
-.orbit-ring { position: absolute; width: 130px; height: 130px; border: 1px solid var(--line); border-radius: 50%; }
-.orbit-ring.inner { width: 96px; height: 96px; }
-.orbit-core { display: grid; place-items: center; width: 64px; height: 64px; background: var(--soft); border: 1px solid var(--line); border-radius: 20px; color: var(--accent); font-size: 2rem; transform: rotate(-8deg); }
-.orbit-satellite { position: absolute; top: 19px; right: 27px; width: 9px; height: 9px; background: var(--accent); border: 3px solid var(--panel); box-sizing: content-box; border-radius: 50%; }
 #empty { font-size: .85rem; margin: .5rem 0 1.5rem; }
 .device strong { font-size: .85rem; font-weight: 550; }
 .device-detail { font-size: .65rem; color: var(--muted); }
@@ -48,7 +40,6 @@ h2 { font-size: .85rem; font-weight: 550; margin: 0; }
 @media (max-width: 600px) {
   header { padding: 1.2rem; }
   main { padding: 2.5rem 1rem 0; }
-  h1 { font-size: clamp(2.5rem, 10vw, 3.8rem); }
   .discovery { padding: 1.2rem 1rem 0; border-radius: 20px; }
   footer { margin: 1.5rem 1.2rem 0; }
   .network-badge { font-size: .65rem; padding: .5rem .65rem; }
@@ -91,3 +82,18 @@ textarea { display: block; resize: vertical; width: 100%; background: var(--pane
   #network-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) { .device { transition: none; } .device:hover { transform: none; } }
+.receive-popup { width: min(94vw, 620px); padding: 2rem; }
+.receive-heading { font-size: 1.5rem; text-align: center; margin: 0 0 1.5rem; }
+.receive-popup .transfer-card { border: 0; padding: 0; text-align: center; }
+.receive-popup .transfer-description { color: inherit; font-size: clamp(1.3rem, 5vw, 1.9rem); margin: 1rem 0 .4rem; line-height: 1.25; }
+.transfer-size { font-size: .85rem; color: var(--muted); margin: .4rem 0; }
+.receive-popup .transfer-size { font-size: 1.1rem; }
+.receive-popup .transfer-state, .receive-popup progress { display: none; }
+.receive-popup .transfer-actions { margin-top: 1.5rem; display: grid; grid-template-columns: 1fr 1fr; }
+.receive-popup .action-button { font-size: 1rem; padding: 1rem; min-height: 58px; }
+.receive-popup .action-button:first-child { background: var(--accent); color: var(--panel); }
+.transfer-preview { display: block; width: 100%; max-height: 240px; object-fit: contain; background: var(--soft); border-radius: 16px; margin-bottom: 1.5rem; }
+.file-symbol { display: grid; place-items: center; height: 150px; font-size: 2.5rem; color: var(--accent); font-weight: 500; }
+.transfer-card > .transfer-preview { max-height: 180px; }
+@media (max-width: 360px) { #network { display: none; } .topbar { padding: 1rem; gap: .5rem; } .brand { font-size: 1.1rem; } .header-actions { gap: .4rem; } }
+@media (max-width: 600px) { .receive-popup { padding: 1.5rem; } }

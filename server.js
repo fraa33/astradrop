@@ -10,7 +10,7 @@ const { randomUUID, randomInt } = require('node:crypto');
 const { WebSocketServer, WebSocket } = require('ws');
 
 const port = Number(process.env.PORT || 3000);
-const APP_VERSION = '4';
+const APP_VERSION = '5';
 const trustProxy = process.env.TRUST_PROXY === '1';
 const rooms = new Map();
 const tls = process.env.TLS_CERT && process.env.TLS_KEY ? {
@@ -21,6 +21,10 @@ const assets = new Map([
   ['/index.html', ['index.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
+  ['/sw.js', ['sw.js', 'text/javascript; charset=utf-8']],
+  ['/manifest.json', ['manifest.json', 'application/manifest+json']],
+  ['/icon-192.png', ['icon-192.png', 'image/png']],
+  ['/icon-512.png', ['icon-512.png', 'image/png']],
 ]);
 
 const server = (tls ? https.createServer.bind(https, tls) : http.createServer)((req, res) => {
@@ -36,7 +40,7 @@ const server = (tls ? https.createServer.bind(https, tls) : http.createServer)((
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
-      'Content-Security-Policy': "default-src 'self'; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
     });
     res.end(req.method === 'HEAD' ? undefined : data);
   });
@@ -73,7 +77,9 @@ server.on('upgrade', (req, socket, head) => {
 wss.on('connection', (socket, req) => {
   socket.appVersion = req.appVersion;
   // Enable only behind a reverse proxy that overwrites X-Forwarded-For.
-  const forwarded = trustProxy && req.headers['x-forwarded-for'];
+  const proxyAddress = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  const forwarded = trustProxy && (proxyAddress === '127.0.0.1' || proxyAddress === '::1')
+    && (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for']);
   const address = ((forwarded ? forwarded.split(',')[0].trim() : req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
   if (!net.isIP(address)) return void socket.close(1008, 'Invalid client address');
   // Direct LAN clients have different private IPs; localhost belongs to that LAN too.
