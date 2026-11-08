@@ -1,6 +1,6 @@
 'use strict';
-const CACHE = 'astradrop-v5';
-const ASSETS = ['/', '/index.html', '/app.js?v=5', '/style.css?v=5', '/manifest.json', '/icon-192.png', '/icon-512.png'];
+const CACHE = 'astradrop-v6';
+const ASSETS = ['/', '/index.html', '/app.js?v=6', '/style.css?v=6', '/manifest.json', '/favicon.svg?v=6', '/icon-192.png?v=6', '/icon-512.png?v=6'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
 });

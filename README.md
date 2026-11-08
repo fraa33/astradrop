@@ -14,6 +14,18 @@ Open `http://192.168.1.9:3000` on devices on this Wi-Fi, or `http://localhost:30
 
 Only connected, current-version devices appear. Offline sessions retain their identities internally for 90 seconds so interrupted transfers can resume. All directly connected private LAN addresses share a room; public visitors are grouped by their public IP.
 
+## Permanent hosting independent of this PC
+
+`render.yaml` prepares a single-instance Node web service in Frankfurt from the private `fraa33/astradrop` repository. It runs `npm ci --omit=dev`, starts the existing WebSocket server, and checks `/healthz`. No extra runtime dependencies or database are needed.
+
+The configured **Starter plan costs $7/month for compute** and stays running without this PC. Creating that paid service requires approval and a connected Render account with access to the private GitHub repository. The configuration is prepared; it does not itself create or pay for a service. Render assigns the permanent HTTPS `onrender.com` address when deployment succeeds. Install the PWA from that address on every device; no local `npm start` or tunnel is needed afterward. Provider outages and maintenance can still interrupt service—no host guarantees literal 100% uptime.
+
+Render's free plan can provide a persistent address but sleeps after 15 minutes without incoming traffic and has a cold start on the next visit. It does not meet a strict always-running requirement. See [Render service hosting](https://render.com/docs/web-services), [always-on pricing](https://render.com/articles/render-vs-railway), and [free-plan limits](https://render.com/docs/free).
+
+Keep the instance count at one: discovery rooms and reconnect sessions live in process memory. Horizontal scaling needs a shared signaling backend first. `TRUST_PROXY=render` is honored only when Render's own `RENDER=true` environment marker is present; it reads Render's forwarded client IP for room isolation. The existing loopback-only tunnel mode remains `TRUST_PROXY=1`.
+
+The icon is included for browser tabs and installed apps. If iPadOS retains a previous home-screen icon, remove that home-screen entry and add the current HTTPS app again after saving any received files.
+
 ## HTTPS and installation
 
 Install as a PWA using a trusted HTTPS address. The service worker caches the app interface; sharing still requires the server and both devices online.

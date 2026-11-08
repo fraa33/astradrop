@@ -12,6 +12,7 @@ const { WebSocketServer, WebSocket } = require('ws');
 const port = Number(process.env.PORT || 3000);
 const APP_VERSION = '5';
 const trustProxy = process.env.TRUST_PROXY === '1';
+const renderProxy = process.env.TRUST_PROXY === 'render' && process.env.RENDER === 'true';
 const rooms = new Map();
 const tls = process.env.TLS_CERT && process.env.TLS_KEY ? {
   cert: fs.readFileSync(process.env.TLS_CERT), key: fs.readFileSync(process.env.TLS_KEY),
@@ -25,9 +26,15 @@ const assets = new Map([
   ['/manifest.json', ['manifest.json', 'application/manifest+json']],
   ['/icon-192.png', ['icon-192.png', 'image/png']],
   ['/icon-512.png', ['icon-512.png', 'image/png']],
+  ['/favicon.svg', ['favicon.svg', 'image/svg+xml']],
 ]);
 
 const server = (tls ? https.createServer.bind(https, tls) : http.createServer)((req, res) => {
+  if (req.url.split('?')[0] === '/healthz' && ['GET', 'HEAD'].includes(req.method)) {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(req.method === 'HEAD' ? undefined : '{"status":"ok"}');
+    return;
+  }
   const asset = assets.get(req.url.split('?')[0]);
   if (!asset || !['GET', 'HEAD'].includes(req.method)) {
     res.writeHead(404).end('Not found');
@@ -78,8 +85,9 @@ wss.on('connection', (socket, req) => {
   socket.appVersion = req.appVersion;
   // Enable only behind a reverse proxy that overwrites X-Forwarded-For.
   const proxyAddress = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
-  const forwarded = trustProxy && (proxyAddress === '127.0.0.1' || proxyAddress === '::1')
-    && (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for']);
+  const forwarded = renderProxy ? req.headers['x-forwarded-for']
+    : trustProxy && (proxyAddress === '127.0.0.1' || proxyAddress === '::1')
+      && (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for']);
   const address = ((forwarded ? forwarded.split(',')[0].trim() : req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
   if (!net.isIP(address)) return void socket.close(1008, 'Invalid client address');
   // Direct LAN clients have different private IPs; localhost belongs to that LAN too.

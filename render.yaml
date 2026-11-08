@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: astradrop
+    runtime: node
+    plan: starter
+    region: frankfurt
+    repo: https://github.com/fraa33/astradrop
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    numInstances: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: render
