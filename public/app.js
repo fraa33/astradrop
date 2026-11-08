@@ -1,5 +1,7 @@
 'use strict';
 
+const APP_VERSION = '4';
+
 const devices = document.querySelector('#devices');
 const status = document.querySelector('#status');
 const empty = document.querySelector('#empty');
@@ -35,6 +37,11 @@ function render() {
     card.disabled = peer.online === false;
     card.setAttribute('aria-label', `Send files or text to ${peer.name}`);
     card.addEventListener('click', () => {
+      if (peer.version !== APP_VERSION) {
+        status.hidden = false;
+        status.textContent = `Refresh AstraDrop on ${peer.name}. It is running an older version.`;
+        return;
+      }
       selectedPeer = peer.id;
       document.querySelector('#compose-title').textContent = `Send to ${peer.name}`;
       composeError.textContent = '';
@@ -49,7 +56,7 @@ function render() {
     label.textContent = peer.name;
     const detail = document.createElement('span');
     detail.className = 'device-detail';
-    detail.textContent = peer.online === false ? 'Reconnecting…' : 'Tap to share';
+    detail.textContent = peer.online === false ? 'Reconnecting…' : peer.version !== APP_VERSION ? 'Refresh this device' : 'Tap to share';
     card.append(avatar, label, detail);
     devices.append(card);
   }
@@ -61,7 +68,7 @@ function render() {
 function connect() {
   clearTimeout(retry);
   if (socket && [WebSocket.OPEN, WebSocket.CONNECTING].includes(socket.readyState)) return;
-  const connection = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws?session=${sessionToken}`);
+  const connection = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws?session=${sessionToken}&v=${APP_VERSION}`);
   socket = connection;
   socket.addEventListener('message', event => {
     if (socket !== connection) return;
@@ -69,6 +76,11 @@ function connect() {
     try { message = JSON.parse(event.data); } catch { return; }
     if (message.type === 'pong') { clearTimeout(probeTimer); return; }
     if (message.type === 'welcome') {
+      if (message.version !== APP_VERSION) {
+        status.hidden = false;
+        status.textContent = 'An update is available. Close this page and reopen AstraDrop on both devices.';
+        return;
+      }
       attempts = 0;
       peers.clear();
       for (const peer of message.peers) peers.set(peer.id, peer);
@@ -82,6 +94,7 @@ function connect() {
       syncTransfers();
     } else if (message.type === 'peer-joined') {
       peers.set(message.peer.id, message.peer);
+      if ([...peers.values()].every(peer => peer.version === APP_VERSION)) status.hidden = true;
       flushSignals();
       syncTransfers(message.peer.id);
     } else if (message.type === 'peer-offline') {

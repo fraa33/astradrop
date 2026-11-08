@@ -10,6 +10,7 @@ const { randomUUID, randomInt } = require('node:crypto');
 const { WebSocketServer, WebSocket } = require('ws');
 
 const port = Number(process.env.PORT || 3000);
+const APP_VERSION = '4';
 const trustProxy = process.env.TRUST_PROXY === '1';
 const rooms = new Map();
 const tls = process.env.TLS_CERT && process.env.TLS_KEY ? {
@@ -32,7 +33,7 @@ const server = (tls ? https.createServer.bind(https, tls) : http.createServer)((
     if (error) return void res.writeHead(500).end('Unable to load asset');
     res.writeHead(200, {
       'Content-Type': asset[1],
-      'Cache-Control': 'no-cache',
+      'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy': "default-src 'self'; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
@@ -47,7 +48,7 @@ const animals = ['Fox', 'Otter', 'Owl', 'Panda', 'Lynx', 'Dolphin', 'Falcon', 'K
 const send = (socket, message) => {
   if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
 };
-const describe = socket => ({ id: socket.id, name: socket.name, online: socket.readyState === WebSocket.OPEN });
+const describe = socket => ({ id: socket.id, name: socket.name, online: socket.readyState === WebSocket.OPEN, version: socket.appVersion });
 function isLocal(address) {
   return /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address)
     || address === '::1' || /^(fc|fd|fe[89ab])/i.test(address);
@@ -64,11 +65,13 @@ server.on('upgrade', (req, socket, head) => {
     return;
   }
   const token = url.searchParams.get('session');
+  req.appVersion = url.searchParams.get('v') || '';
   req.resumeToken = /^[a-f0-9]{32}$/.test(token || '') ? token : randomUUID();
   wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
 });
 
 wss.on('connection', (socket, req) => {
+  socket.appVersion = req.appVersion;
   // Enable only behind a reverse proxy that overwrites X-Forwarded-For.
   const forwarded = trustProxy && req.headers['x-forwarded-for'];
   const address = ((forwarded ? forwarded.split(',')[0].trim() : req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
@@ -96,7 +99,7 @@ wss.on('connection', (socket, req) => {
   const joinUrls = roomKey === 'local-network' ? [...new Set(Object.values(os.networkInterfaces()).flat()
     .filter(entry => entry.family === 'IPv4' && !entry.internal && isLocal(entry.address))
     .map(entry => `${tls ? 'https' : 'http'}://${entry.address}:${server.address().port}/`))] : [];
-  send(socket, { type: 'welcome', self: describe(socket), peers: [...room.values()].filter(peer => peer !== previous).map(describe), joinUrls });
+  send(socket, { type: 'welcome', version: APP_VERSION, self: describe(socket), peers: [...room.values()].filter(peer => peer !== previous).map(describe), joinUrls });
   for (const peer of room.values()) if (peer !== previous) send(peer, { type: 'peer-joined', peer: describe(socket) });
   room.set(socket.id, socket);
 
@@ -128,6 +131,13 @@ wss.on('connection', (socket, req) => {
     if (message.type !== 'signal') return;
     const signal = message.signal;
     if (!signal || typeof signal !== 'object' || Array.isArray(signal)) return;
+    if (signal.kind === 'offer' && (socket.appVersion !== APP_VERSION || target.appVersion !== APP_VERSION)) {
+      send(socket, { type: 'signal', from: target.id, signal: {
+        kind: 'reject', id: signal.id,
+        reason: 'An older AstraDrop page is open. Close AstraDrop tabs on both devices and reopen the app using the latest shared address.',
+      } });
+      return;
+    }
     const ack = signal.kind === 'ack' && Number.isSafeInteger(signal.seq) && signal.seq >= 0;
     if (!ack && ++controlCount > 256) return void socket.close(1008, 'Too many control messages');
     send(target, { type: 'signal', from: socket.id, signal });
