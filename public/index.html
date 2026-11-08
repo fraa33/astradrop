@@ -28,8 +28,22 @@
     <p id="empty">A little company would be nice.<span>Open this address on another device on the same network.</span></p>
     <div class="discovery-foot"><span class="small-dot"></span>Automatically discoverable on this network</div>
     </section>
+    <p id="connection-help" class="connection-help">Keep both screens awake and this page open while sharing.</p>
+    <section id="transfers" class="transfers" aria-label="Transfers" aria-live="polite"></section>
     <div class="principles"><span><b>01</b> No sign-up</span><span><b>02</b> Right in your browser</span><span><b>03</b> Across your devices</span></div>
   </main>
   <footer><div class="identity"><span class="identity-icon" aria-hidden="true">◎</span><div><span class="identity-label">YOU APPEAR AS</span><strong id="name">connecting…</strong></div></div><p>Same network. Shared possibilities.<span>VPNs and mobile data can separate devices.</span></p><span class="footer-wordmark">Made for the in-between.</span></footer>
+  <dialog id="compose" aria-labelledby="compose-title">
+    <form id="send-form">
+      <div class="section-heading"><h2 id="compose-title">Send to a device</h2><button type="button" class="icon-button" id="close-compose" aria-label="Close">×</button></div>
+      <p class="compose-note">Choose files or write a message. Your recipient decides what to accept.</p>
+      <label class="file-picker" for="files">Choose files<input id="files" type="file" multiple></label>
+      <p id="file-selection" class="compose-note">No files selected</p>
+      <label class="text-label" for="message">Or send a message</label>
+      <textarea id="message" rows="4" maxlength="16000" placeholder="A link, a note, a little something…"></textarea>
+      <p id="compose-error" class="form-error" role="alert"></p>
+      <button class="primary-button" type="submit">Send</button>
+    </form>
+  </dialog>
 </body>
 </html>

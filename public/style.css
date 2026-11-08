@@ -69,3 +69,34 @@ footer p span { display: block; font-size: .65rem; }
   .network-badge { font-size: .65rem; padding: .5rem .65rem; }
 }
 @media (prefers-reduced-motion: reduce) { .device { animation: none; } }
+.device { font: inherit; color: inherit; cursor: pointer; transition: border-color .2s, transform .2s, box-shadow .2s; }
+.device:hover { border-color: var(--accent); box-shadow: 0 8px 24px -16px var(--accent); transform: translateY(-3px); }
+button, a, input, textarea { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.connection-help { color: var(--muted); font-size: .72rem; max-width: 36rem; margin: 1rem auto; }
+.transfers { display: grid; gap: 1rem; text-align: left; }
+.transfer-card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 1.3rem; min-width: 0; }
+.transfer-card h3 { margin: 0; font-size: .95rem; font-weight: 600; }
+.transfer-description { font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; margin: .5rem 0; }
+.transfer-state { font-size: .8rem; color: var(--accent); }
+.transfer-card[data-failed="true"] .transfer-state, .form-error { color: #bd513c; }
+progress { display: block; width: 100%; height: 6px; border: 0; border-radius: 8px; overflow: hidden; background: var(--soft); accent-color: var(--accent); margin: 1rem 0; }
+progress::-webkit-progress-bar { background: var(--soft); }
+progress::-webkit-progress-value { background: var(--accent); border-radius: 8px; }
+progress::-moz-progress-bar { background: var(--accent); }
+.transfer-actions { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
+.action-button, .primary-button { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 10px; padding: .7rem 1rem; background: var(--soft); color: inherit; font: inherit; font-size: .8rem; cursor: pointer; text-decoration: none; min-height: 44px; }
+.primary-button { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+.action-button:hover, .primary-button:hover { filter: brightness(.93); }
+.received-text { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: .9rem; line-height: 1.6; padding: 1rem; background: var(--soft); border-radius: 10px; max-height: 20rem; overflow: auto; user-select: text; -webkit-user-select: text; }
+dialog { width: min(92vw, 480px); max-height: 90svh; overflow: auto; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 24px; padding: 1.5rem; box-shadow: 0 24px 90px #0003; }
+dialog::backdrop { background: #101a1580; backdrop-filter: blur(6px); }
+.icon-button { border: 0; background: transparent; color: var(--muted); font-size: 1.6rem; width: 44px; height: 44px; cursor: pointer; }
+.compose-note { color: var(--muted); font-size: .8rem; line-height: 1.6; }
+.file-picker { display: block; background: var(--soft); border: 1px dashed var(--accent); border-radius: 14px; padding: 1rem; color: var(--accent); font-size: .9rem; }
+.file-picker input { display: block; width: 100%; margin-top: .7rem; font: inherit; font-size: .75rem; }
+.text-label { display: block; font-size: .8rem; margin: 1.2rem 0 .6rem; }
+textarea { display: block; resize: vertical; width: 100%; background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 12px; padding: .9rem; font: inherit; font-size: 16px; }
+.form-error { font-size: .8rem; }
+#send-form > .primary-button { width: 100%; }
+@media (prefers-reduced-motion: reduce) { .device { transition: none; } .device:hover { transform: none; } }

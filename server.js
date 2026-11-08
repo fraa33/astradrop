@@ -1,6 +1,8 @@
 'use strict';
 
 const http = require('node:http');
+const https = require('node:https');
+const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID, randomInt } = require('node:crypto');
@@ -9,6 +11,9 @@ const { WebSocketServer, WebSocket } = require('ws');
 const port = Number(process.env.PORT || 3000);
 const trustProxy = process.env.TRUST_PROXY === '1';
 const rooms = new Map();
+const tls = process.env.TLS_CERT && process.env.TLS_KEY ? {
+  cert: fs.readFileSync(process.env.TLS_CERT), key: fs.readFileSync(process.env.TLS_KEY),
+} : null;
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/index.html', ['index.html', 'text/html; charset=utf-8']],
@@ -16,7 +21,7 @@ const assets = new Map([
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
 ]);
 
-const server = http.createServer((req, res) => {
+const server = (tls ? https.createServer.bind(https, tls) : http.createServer)((req, res) => {
   const asset = assets.get(req.url.split('?')[0]);
   if (!asset || !['GET', 'HEAD'].includes(req.method)) {
     res.writeHead(404).end('Not found');
@@ -42,6 +47,10 @@ const send = (socket, message) => {
   if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
 };
 const describe = socket => ({ id: socket.id, name: socket.name });
+function isLocal(address) {
+  return /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address)
+    || address === '::1' || /^(fc|fd|fe[89ab])/i.test(address);
+}
 
 server.on('upgrade', (req, socket, head) => {
   // Origin checking prevents another website from joining a visitor's room.
@@ -57,8 +66,11 @@ server.on('upgrade', (req, socket, head) => {
 wss.on('connection', (socket, req) => {
   // Enable only behind a reverse proxy that overwrites X-Forwarded-For.
   const forwarded = trustProxy && req.headers['x-forwarded-for'];
-  const address = (forwarded ? forwarded.split(',')[0].trim() : req.socket.remoteAddress) || 'unknown';
-  const roomKey = address.replace(/^::ffff:/, '');
+  const address = ((forwarded ? forwarded.split(',')[0].trim() : req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
+  if (!net.isIP(address)) return void socket.close(1008, 'Invalid client address');
+  // Direct LAN clients have different private IPs; localhost belongs to that LAN too.
+  // A public host still groups visitors by their public IP, never by a client-supplied room.
+  const roomKey = !forwarded && isLocal(address) ? 'local-network' : address;
   let room = rooms.get(roomKey);
   if (!room) rooms.set(roomKey, room = new Map());
   if (room.size >= 64) return void socket.close(1013, 'Network room is full');
@@ -78,15 +90,30 @@ wss.on('connection', (socket, req) => {
   let messageCount = 0;
   socket.on('message', (data, binary) => {
     if (Date.now() - windowStart >= 1000) { windowStart = Date.now(); messageCount = 0; }
-    if (++messageCount > 100) return void socket.close(1008, 'Too many messages');
+    if (++messageCount > 4096) return void socket.close(1008, 'Too many messages');
     if (binary) return void socket.close(1003, 'JSON messages required');
     let message;
     try { message = JSON.parse(data.toString()); } catch { return; }
-    if (!message || message.type !== 'signal' || typeof message.to !== 'string') return;
+    if (message?.type === 'ping') { send(socket, { type: 'pong' }); return; }
+    if (!message || typeof message.to !== 'string') return;
+    const target = room.get(message.to);
+    if (!target || target === socket) return;
+    if (message.type === 'relay') {
+      if (typeof message.id !== 'string' || message.id.length > 80
+        || !Number.isSafeInteger(message.seq) || message.seq < 0
+        || typeof message.data !== 'string' || message.data.length > 21848
+        || !/^[A-Za-z0-9+/]*={0,2}$/.test(message.data)) return;
+      if (target.bufferedAmount > 1024 * 1024) {
+        send(socket, { type: 'relay-error', id: message.id });
+        return;
+      }
+      send(target, { type: 'relay', from: socket.id, id: message.id, seq: message.seq, data: message.data });
+      return;
+    }
+    if (message.type !== 'signal') return;
     const signal = message.signal;
     if (!signal || typeof signal !== 'object' || Array.isArray(signal)) return;
-    const target = room.get(message.to);
-    if (target && target !== socket) send(target, { type: 'signal', from: socket.id, signal });
+    send(target, { type: 'signal', from: socket.id, signal });
   });
   socket.on('close', () => {
     room.delete(socket.id);
@@ -103,4 +130,4 @@ const heartbeat = setInterval(() => {
   }
 }, 30000);
 heartbeat.unref();
-server.listen(port, '0.0.0.0', () => console.log(`AstraDrop listening on http://localhost:${port}`));
+server.listen(port, '0.0.0.0', () => console.log(`AstraDrop listening on ${tls ? 'https' : 'http'}://localhost:${port}`));
