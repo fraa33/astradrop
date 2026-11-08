@@ -9,12 +9,14 @@ const network = document.querySelector('#network');
 const networkLabel = document.querySelector('#network-label');
 const peers = new Map();
 const transfers = new Map();
+const pendingSignals = new Map();
+const sessionToken = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
 const transferList = document.querySelector('#transfers');
 const compose = document.querySelector('#compose');
 const filesInput = document.querySelector('#files');
 const messageInput = document.querySelector('#message');
 const composeError = document.querySelector('#compose-error');
-const CHUNK_SIZE = 16 * 1024;
+const CHUNK_SIZE = 16 * 1024 - 4;
 const MAX_FILE_SIZE = 256 * 1024 * 1024;
 let selectedPeer;
 let wakeLock;
@@ -28,6 +30,7 @@ function render() {
   for (const peer of peers.values()) {
     const card = document.createElement('button');
     card.type = 'button';
+    card.disabled = peer.online === false;
     card.setAttribute('aria-label', `Send files or text to ${peer.name}`);
     card.addEventListener('click', () => {
       selectedPeer = peer.id;
@@ -44,7 +47,7 @@ function render() {
     label.textContent = peer.name;
     const detail = document.createElement('span');
     detail.className = 'device-detail';
-    detail.textContent = 'Tap to share';
+    detail.textContent = peer.online === false ? 'Reconnecting…' : 'Tap to share';
     card.append(avatar, label, detail);
     devices.append(card);
   }
@@ -56,7 +59,7 @@ function render() {
 function connect() {
   clearTimeout(retry);
   if (socket && [WebSocket.OPEN, WebSocket.CONNECTING].includes(socket.readyState)) return;
-  const connection = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`);
+  const connection = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws?session=${sessionToken}`);
   socket = connection;
   socket.addEventListener('message', event => {
     if (socket !== connection) return;
@@ -64,16 +67,24 @@ function connect() {
     try { message = JSON.parse(event.data); } catch { return; }
     if (message.type === 'pong') { clearTimeout(probeTimer); return; }
     if (message.type === 'welcome') {
-      for (const job of transfers.values()) if (!job.finished) finish(job, 'Network session restarted. Please send again.', true);
       attempts = 0;
       peers.clear();
       for (const peer of message.peers) peers.set(peer.id, peer);
       nameLabel.textContent = message.self.name;
       network.dataset.connected = 'true';
       networkLabel.textContent = 'You’re connected';
-      status.textContent = 'Tap a device to send files or a message.';
+      status.textContent = '';
+      status.hidden = true;
+      flushSignals();
+      syncTransfers();
     } else if (message.type === 'peer-joined') {
       peers.set(message.peer.id, message.peer);
+      flushSignals();
+      syncTransfers(message.peer.id);
+    } else if (message.type === 'peer-offline') {
+      const peer = peers.get(message.id);
+      if (peer) peer.online = false;
+      pauseTransfers(message.id);
     } else if (message.type === 'peer-left') {
       peers.delete(message.id);
       for (const job of transfers.values()) {
@@ -104,24 +115,65 @@ function connect() {
     } else return;
     render();
   });
-  socket.addEventListener('close', () => {
+  socket.addEventListener('close', event => {
     if (socket !== connection) return;
     clearTimeout(probeTimer);
-    for (const job of transfers.values()) if (!job.finished) finish(job, 'Connection lost. Reconnect and send again.', true);
-    peers.clear();
+    console.warn('Signaling disconnected', event.code, event.reason);
+    pauseTransfers();
+    for (const peer of peers.values()) peer.online = false;
     render();
     nameLabel.textContent = 'reconnecting…';
     network.dataset.connected = 'false';
     networkLabel.textContent = 'Reconnecting';
     status.textContent = 'Connection lost. Reconnecting…';
+    status.hidden = false;
     retry = setTimeout(connect, Math.min(1000 * 2 ** attempts++, 15000) + Math.random() * 500);
   });
   socket.addEventListener('error', () => connection.close());
 }
 
 function signal(job, data) {
-  if (socket?.readyState !== WebSocket.OPEN || !peers.has(job.peer)) throw new Error('Device is offline.');
-  socket.send(JSON.stringify({ type: 'signal', to: job.peer, signal: { ...data, id: job.id } }));
+  const message = { type: 'signal', to: job.peer, signal: { ...data, id: job.id } };
+  if (socket?.readyState !== WebSocket.OPEN || peers.get(job.peer)?.online === false) {
+    pendingSignals.set(`${job.id}:${data.kind}`, message);
+    return;
+  }
+  if (!peers.has(job.peer)) throw new Error('Device is offline.');
+  socket.send(JSON.stringify(message));
+}
+
+function flushSignals() {
+  for (const [key, message] of pendingSignals) {
+    if (socket?.readyState === WebSocket.OPEN && peers.get(message.to)?.online) {
+      socket.send(JSON.stringify(message));
+      pendingSignals.delete(key);
+    }
+  }
+}
+
+function pauseTransfers(peer) {
+  for (const job of transfers.values()) {
+    if (job.finished || (peer && job.peer !== peer)) continue;
+    job.state.textContent = 'Reconnecting… Transfer paused.';
+    job.pendingAck?.reject(new Error('Connection interrupted.'));
+    touch(job, 90000);
+  }
+}
+
+function syncTransfers(peer) {
+  for (const job of transfers.values()) {
+    if (job.finished || !job.outgoing || (peer && job.peer !== peer) || peers.get(job.peer)?.online === false) continue;
+    if (!job.accepted) signal(job, { kind: 'offer', format: job.format, name: job.name, size: job.size });
+    else if (job.format === 'text') signal(job, { kind: 'text', text: job.text });
+    else if (job.sentAll) signal(job, { kind: 'end' });
+  }
+}
+
+async function waitForConnection(job) {
+  while (!job.finished && (socket?.readyState !== WebSocket.OPEN || peers.get(job.peer)?.online !== true)) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  if (job.finished) throw new Error('Transfer ended.');
 }
 
 function element(tag, className, text) {
@@ -153,6 +205,7 @@ function removeJob(job) {
   job.download = null;
   job.card.remove();
   transfers.delete(job.id);
+  for (const key of pendingSignals.keys()) if (key.startsWith(`${job.id}:`)) pendingSignals.delete(key);
 }
 
 function createJob(peer, offer, outgoing) {
@@ -189,6 +242,7 @@ function updateProgress(job) {
 function finish(job, text, failed = false) {
   if (job.finished) return;
   job.finished = true;
+  job.success = !failed;
   clearTimeout(job.timer);
   clearTimeout(job.rtcTimer);
   job.openRTC?.(false);
@@ -287,14 +341,16 @@ async function startRTC(job) {
   if (!window.RTCPeerConnection) return false;
   const opened = new Promise(resolve => { job.openRTC = resolve; });
   job.rtcTimer = setTimeout(() => useRelay(job), 5000);
-  try {
+  // Race the entire negotiation, including Safari's createOffer/setLocalDescription.
+  // A stuck browser promise must never prevent the five-second relay fallback.
+  (async () => {
     const pc = makeRTC(job);
     wireChannel(job, pc.createDataChannel('file', { ordered: true }));
     await pc.setLocalDescription(await pc.createOffer());
-    if (job.finished) return false;
+    if (job.finished || job.forceRelay) return;
     signal(job, { kind: 'rtc-offer', sdp: pc.localDescription });
-    return await opened;
-  } catch { useRelay(job); return false; }
+  })().catch(() => useRelay(job));
+  return opened;
 }
 
 function waitAck(job, seq, delay) {
@@ -318,7 +374,9 @@ async function drain(job, transport, limit) {
 }
 
 async function sendChunk(job, seq, bytes) {
-  for (let attempt = 0; attempt < 2; attempt++) {
+  let retries = 0;
+  while (!job.finished) {
+    await waitForConnection(job);
     if (job.finished) throw new Error('Transfer ended.');
     const direct = job.mode === 'direct' && job.channel?.readyState === 'open';
     const transport = direct ? job.channel : socket;
@@ -338,10 +396,13 @@ async function sendChunk(job, seq, bytes) {
       }
     } catch (error) { job.pendingAck?.reject(error); }
     try { await ack; return; } catch (error) {
-      if (!direct || job.finished) throw error;
-      useRelay(job);
+      if (job.finished) throw error;
+      if (direct) { useRelay(job); continue; }
+      if (socket?.readyState !== WebSocket.OPEN || peers.get(job.peer)?.online === false) continue;
+      if (++retries > 2) throw error;
     }
   }
+  throw new Error('Transfer ended.');
 }
 
 async function sendFile(job) {
@@ -351,7 +412,15 @@ async function sendFile(job) {
   updateProgress(job);
   let seq = 0;
   while (job.offset < job.size && !job.finished) {
-    const bytes = new Uint8Array(await job.file.slice(job.offset, job.offset + CHUNK_SIZE).arrayBuffer());
+    if (job.offset === 0) job.state.textContent = 'Opening file…';
+    let readTimer;
+    let bytes;
+    try {
+      bytes = new Uint8Array(await Promise.race([
+        job.file.slice(job.offset, job.offset + CHUNK_SIZE).arrayBuffer(),
+        new Promise((resolve, reject) => { readTimer = setTimeout(() => reject(new Error('Could not read this file. Save a local copy and try again.')), 15000); }),
+      ]));
+    } finally { clearTimeout(readTimer); }
     if (job.finished) return;
     await sendChunk(job, seq++, bytes);
     if (job.finished) return;
@@ -399,7 +468,13 @@ function showFile(job) {
 async function handleSignal(peer, data) {
   if (!peers.has(peer) || !data || typeof data.id !== 'string' || !/^[a-f0-9-]{16,80}$/i.test(data.id)) return;
   if (data.kind === 'offer') {
-    if (transfers.has(data.id)) return;
+    const existing = transfers.get(data.id);
+    if (existing) {
+      if (existing.peer !== peer || existing.outgoing) return;
+      if (existing.finished) signal(existing, { kind: existing.success ? 'complete' : 'cancel' });
+      else if (existing.accepted) signal(existing, { kind: 'accept' });
+      return;
+    }
     if (!['file', 'text'].includes(data.format) || !Number.isSafeInteger(data.size) || data.size < 0
       || data.size > (data.format === 'file' ? MAX_FILE_SIZE : 64000)) return;
     const active = [...transfers.values()].filter(job => !job.finished);
@@ -422,7 +497,11 @@ async function handleSignal(peer, data) {
     return;
   }
   const job = transfers.get(data.id);
-  if (!job || job.peer !== peer || job.finished) return;
+  if (!job || job.peer !== peer) return;
+  if (job.finished) {
+    if (!job.outgoing && job.success && ['end', 'text'].includes(data.kind)) signal(job, { kind: 'complete' });
+    return;
+  }
   if (data.kind === 'cancel' || data.kind === 'reject') {
     finish(job, typeof data.reason === 'string' ? data.reason.slice(0, 200) : 'Cancelled by the other device.', true);
     return;
@@ -514,7 +593,6 @@ window.addEventListener('beforeunload', event => {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && [...transfers.values()].some(job => job.accepted && !job.finished)) holdWakeLock();
 });
-if (!window.isSecureContext) document.querySelector('#connection-help').textContent = 'Local HTTP mode: sharing works with a relay fallback. Keep both screens awake. HTTPS enables more save and clipboard options.';
 window.addEventListener('online', connect);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;

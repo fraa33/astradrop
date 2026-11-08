@@ -46,7 +46,7 @@ const animals = ['Fox', 'Otter', 'Owl', 'Panda', 'Lynx', 'Dolphin', 'Falcon', 'K
 const send = (socket, message) => {
   if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
 };
-const describe = socket => ({ id: socket.id, name: socket.name });
+const describe = socket => ({ id: socket.id, name: socket.name, online: socket.readyState === WebSocket.OPEN });
 function isLocal(address) {
   return /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address)
     || address === '::1' || /^(fc|fd|fe[89ab])/i.test(address);
@@ -56,10 +56,14 @@ server.on('upgrade', (req, socket, head) => {
   // Origin checking prevents another website from joining a visitor's room.
   let validOrigin = false;
   try { validOrigin = new URL(req.headers.origin).host === req.headers.host; } catch {}
-  if (req.url !== '/ws' || !validOrigin) {
+  let url;
+  try { url = new URL(req.url, 'http://localhost'); } catch {}
+  if (url?.pathname !== '/ws' || !validOrigin) {
     socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     return;
   }
+  const token = url.searchParams.get('session');
+  req.resumeToken = /^[a-f0-9]{32}$/.test(token || '') ? token : randomUUID();
   wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
 });
 
@@ -73,24 +77,31 @@ wss.on('connection', (socket, req) => {
   const roomKey = !forwarded && isLocal(address) ? 'local-network' : address;
   let room = rooms.get(roomKey);
   if (!room) rooms.set(roomKey, room = new Map());
-  if (room.size >= 64) return void socket.close(1013, 'Network room is full');
-  socket.id = randomUUID();
+  const previous = [...room.values()].find(peer => peer.resumeToken === req.resumeToken);
+  if (!previous && room.size >= 64) return void socket.close(1013, 'Network room is full');
+  socket.id = previous?.id || randomUUID();
+  socket.resumeToken = req.resumeToken;
   const baseName = `${adjectives[randomInt(adjectives.length)]} ${animals[randomInt(animals.length)]}`;
-  socket.name = baseName;
+  socket.name = previous?.name || baseName;
   let suffix = 2;
-  while ([...room.values()].some(peer => peer.name === socket.name)) socket.name = `${baseName} ${suffix++}`;
+  while (!previous && [...room.values()].some(peer => peer.name === socket.name)) socket.name = `${baseName} ${suffix++}`;
+  if (previous) {
+    clearTimeout(previous.removeTimer);
+    previous.close(4001, 'Session reconnected');
+  }
   socket.alive = true;
   socket.on('pong', () => { socket.alive = true; });
   socket.on('error', () => {});
-  send(socket, { type: 'welcome', self: describe(socket), peers: [...room.values()].map(describe) });
-  for (const peer of room.values()) send(peer, { type: 'peer-joined', peer: describe(socket) });
+  send(socket, { type: 'welcome', self: describe(socket), peers: [...room.values()].filter(peer => peer !== previous).map(describe) });
+  for (const peer of room.values()) if (peer !== previous) send(peer, { type: 'peer-joined', peer: describe(socket) });
   room.set(socket.id, socket);
 
   let windowStart = Date.now();
   let messageCount = 0;
+  let controlCount = 0;
   socket.on('message', (data, binary) => {
-    if (Date.now() - windowStart >= 1000) { windowStart = Date.now(); messageCount = 0; }
-    if (++messageCount > 4096) return void socket.close(1008, 'Too many messages');
+    if (Date.now() - windowStart >= 1000) { windowStart = Date.now(); messageCount = 0; controlCount = 0; }
+    if (++messageCount > 65536) return void socket.close(1008, 'Too many messages');
     if (binary) return void socket.close(1003, 'JSON messages required');
     let message;
     try { message = JSON.parse(data.toString()); } catch { return; }
@@ -113,12 +124,22 @@ wss.on('connection', (socket, req) => {
     if (message.type !== 'signal') return;
     const signal = message.signal;
     if (!signal || typeof signal !== 'object' || Array.isArray(signal)) return;
+    const ack = signal.kind === 'ack' && Number.isSafeInteger(signal.seq) && signal.seq >= 0;
+    if (!ack && ++controlCount > 256) return void socket.close(1008, 'Too many control messages');
     send(target, { type: 'signal', from: socket.id, signal });
   });
-  socket.on('close', () => {
-    room.delete(socket.id);
-    for (const peer of room.values()) send(peer, { type: 'peer-left', id: socket.id });
-    if (!room.size) rooms.delete(roomKey);
+  socket.on('close', (code, reason) => {
+    if (room.get(socket.id) !== socket) return;
+    console.log(`Socket ${socket.id.slice(0, 8)} disconnected (${code}${reason.length ? ': ' + reason.toString() : ''})`);
+    for (const peer of room.values()) send(peer, { type: 'peer-offline', id: socket.id });
+    // Safari may suspend a socket while its file picker or another app is open.
+    socket.removeTimer = setTimeout(() => {
+      if (room.get(socket.id) !== socket) return;
+      room.delete(socket.id);
+      for (const peer of room.values()) send(peer, { type: 'peer-left', id: socket.id });
+      if (!room.size) rooms.delete(roomKey);
+    }, 90000);
+    socket.removeTimer.unref();
   });
 });
 
