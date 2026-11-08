@@ -20,6 +20,8 @@ const CHUNK_SIZE = 16 * 1024 - 4;
 const MAX_FILE_SIZE = 256 * 1024 * 1024;
 let selectedPeer;
 let wakeLock;
+let fileBatchActive = false;
+let joinUrls = [location.origin + '/'];
 let socket;
 let retry;
 let attempts = 0;
@@ -71,6 +73,7 @@ function connect() {
       peers.clear();
       for (const peer of message.peers) peers.set(peer.id, peer);
       nameLabel.textContent = message.self.name;
+      if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) && message.joinUrls?.length) joinUrls = message.joinUrls;
       network.dataset.connected = 'true';
       networkLabel.textContent = 'You’re connected';
       status.textContent = '';
@@ -250,6 +253,7 @@ function finish(job, text, failed = false) {
   job.pendingAck?.reject(new Error(text));
   job.pendingAck = null;
   job.pc?.close();
+  job.reader?.abort();
   job.file = null;
   job.parts = [];
   job.state.textContent = text;
@@ -325,9 +329,15 @@ function wireChannel(job, channel) {
   channel.onmessage = event => {
     receiveQueue = receiveQueue.then(async () => {
       if (job.finished || job.outgoing || !job.accepted) return;
-      const buffer = event.data instanceof Blob ? await event.data.arrayBuffer() : event.data;
-      if (!(buffer instanceof ArrayBuffer) || buffer.byteLength < 5 || buffer.byteLength > CHUNK_SIZE + 4) throw new Error('Invalid file chunk.');
-      receiveChunk(job, new DataView(buffer).getUint32(0), new Uint8Array(buffer, 4));
+      const data = event.data instanceof Blob ? await readBlob(event.data, job) : event.data;
+      const bytes = data instanceof ArrayBuffer ? new Uint8Array(data)
+        : ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null;
+      if (!bytes || bytes.length < 5 || bytes.length > CHUNK_SIZE + 4) {
+        // Request retransmission over WebSocket if a browser delivers an incompatible frame.
+        useRelay(job);
+        return;
+      }
+      receiveChunk(job, new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0), bytes.subarray(4));
     }).catch(error => fail(job, error.message));
   };
 }
@@ -387,7 +397,7 @@ async function sendChunk(job, seq, bytes) {
         const frame = new Uint8Array(bytes.length + 4);
         new DataView(frame.buffer).setUint32(0, seq);
         frame.set(bytes, 4);
-        job.channel.send(frame);
+        job.channel.send(frame.buffer);
       } else {
         if (socket.readyState !== WebSocket.OPEN) throw new Error('Connection lost.');
         let binary = '';
@@ -405,6 +415,19 @@ async function sendChunk(job, seq, bytes) {
   throw new Error('Transfer ended.');
 }
 
+function readBlob(blob, job) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    job.reader = reader;
+    const timer = setTimeout(() => reader.abort(), 15000);
+    const cleanup = () => { clearTimeout(timer); if (job.reader === reader) job.reader = null; };
+    reader.onload = () => { cleanup(); resolve(reader.result); };
+    reader.onerror = () => { cleanup(); reject(new Error('Could not read this file. Save it on your device and select it again.')); };
+    reader.onabort = () => { cleanup(); reject(new Error('File reading stopped. Save it on your device and select it again.')); };
+    try { reader.readAsArrayBuffer(blob); } catch (error) { cleanup(); reject(error); }
+  });
+}
+
 async function sendFile(job) {
   await startRTC(job);
   if (job.finished) return;
@@ -413,15 +436,10 @@ async function sendFile(job) {
   let seq = 0;
   while (job.offset < job.size && !job.finished) {
     if (job.offset === 0) job.state.textContent = 'Opening file…';
-    let readTimer;
-    let bytes;
-    try {
-      bytes = new Uint8Array(await Promise.race([
-        job.file.slice(job.offset, job.offset + CHUNK_SIZE).arrayBuffer(),
-        new Promise((resolve, reject) => { readTimer = setTimeout(() => reject(new Error('Could not read this file. Save a local copy and try again.')), 15000); }),
-      ]));
-    } finally { clearTimeout(readTimer); }
+    const expected = Math.min(CHUNK_SIZE, job.size - job.offset);
+    const bytes = new Uint8Array(await readBlob(job.file.slice(job.offset, job.offset + expected), job));
     if (job.finished) return;
+    if (bytes.length !== expected) throw new Error('This file could not be read completely. Save it on your device and select it again.');
     await sendChunk(job, seq++, bytes);
     if (job.finished) return;
     job.offset += bytes.length;
@@ -560,31 +578,67 @@ async function handleSignal(peer, data) {
 
 document.querySelector('#close-compose').addEventListener('click', () => compose.close());
 filesInput.addEventListener('change', () => {
-  const files = [...filesInput.files];
+  const files = fileBatchActive ? [] : [...filesInput.files];
   document.querySelector('#file-selection').textContent = files.length ? `${files.length} file${files.length === 1 ? '' : 's'} · ${bytesLabel(files.reduce((sum, file) => sum + file.size, 0))}` : 'No files selected';
 });
 document.querySelector('#send-form').addEventListener('submit', async event => {
   event.preventDefault();
   const peer = selectedPeer;
-  const files = [...filesInput.files];
+  const files = fileBatchActive ? [] : [...filesInput.files];
   const text = messageInput.value;
   if (!peers.has(peer) || socket?.readyState !== WebSocket.OPEN) { composeError.textContent = 'That device is offline. Reconnect and try again.'; return; }
   if (!files.length && !text.trim()) { composeError.textContent = 'Choose a file or write a message first.'; return; }
   if (files.some(file => file.size > MAX_FILE_SIZE)) { composeError.textContent = 'Each file must be 256 MB or smaller.'; return; }
   if ([...transfers.values()].filter(job => !job.finished).length >= 4) { composeError.textContent = 'Finish or cancel an existing transfer first.'; return; }
   compose.close();
-  filesInput.value = '';
+  if (files.length) {
+    fileBatchActive = true;
+    filesInput.disabled = true;
+    document.querySelector('#file-selection').textContent = 'Sending selected files…';
+  }
   messageInput.value = '';
-  document.querySelector('#file-selection').textContent = 'No files selected';
   const items = [...(text.trim() ? [{ format: 'text', text, size: new TextEncoder().encode(text).length }] : []), ...files.map(file => ({ format: 'file', file, name: file.name, size: file.size }))];
-  for (const item of items) {
+  try { for (const item of items) {
     if (!peers.has(peer) || socket?.readyState !== WebSocket.OPEN) break;
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
     const job = createJob(peer, { ...item, id }, true);
     try { signal(job, { kind: 'offer', format: job.format, name: job.name, size: job.size }); }
     catch (error) { fail(job, error.message); }
     if (!await job.done) break;
+  } } finally {
+    // Safari must retain the native selection until every file has been read.
+    if (files.length) {
+      fileBatchActive = false;
+      filesInput.disabled = false;
+      filesInput.value = '';
+      document.querySelector('#file-selection').textContent = 'No files selected';
+    }
   }
+});
+
+const joinDialog = document.querySelector('#join');
+document.querySelector('#close-join').addEventListener('click', () => joinDialog.close());
+document.querySelector('#add-device').addEventListener('click', () => {
+  const links = document.querySelector('#join-links');
+  links.replaceChildren();
+  for (const url of joinUrls) {
+    const parsed = new URL(url);
+    if (!['http:', 'https:'].includes(parsed.protocol)) continue;
+    const input = element('input', 'join-address');
+    input.value = parsed.href;
+    input.readOnly = true;
+    input.setAttribute('aria-label', 'Address to open on another device');
+    input.addEventListener('click', () => input.select());
+    links.append(input, button('Copy address', async () => {
+      try {
+        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(input.value);
+        else { input.focus(); input.select(); if (!document.execCommand('copy')) throw new Error('Select the address to copy.'); }
+        document.querySelector('#join-status').textContent = 'Copied';
+      } catch { input.focus(); input.select(); document.querySelector('#join-status').textContent = 'Select and copy the address.'; }
+    }));
+  }
+  document.querySelector('#join-status').textContent = '';
+  joinDialog.showModal();
 });
 
 window.addEventListener('beforeunload', event => {

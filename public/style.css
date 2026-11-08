@@ -84,4 +84,10 @@ dialog::backdrop { background: #101a1580; backdrop-filter: blur(6px); }
 textarea { display: block; resize: vertical; width: 100%; background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 12px; padding: .9rem; font: inherit; font-size: 16px; }
 .form-error { font-size: .8rem; }
 #send-form > .primary-button { width: 100%; }
+.header-actions { display: flex; align-items: center; gap: .65rem; }
+.header-actions .action-button { font-size: .7rem; padding: .5rem .7rem; }
+.join-address { display: block; width: 100%; font: inherit; font-size: 16px; padding: .8rem; margin: 1rem 0 .5rem; border: 1px solid var(--line); border-radius: 10px; color: inherit; background: var(--soft); }
+@media (max-width: 480px) {
+  #network-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+}
 @media (prefers-reduced-motion: reduce) { .device { transition: none; } .device:hover { transform: none; } }

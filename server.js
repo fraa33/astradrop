@@ -3,6 +3,7 @@
 const http = require('node:http');
 const https = require('node:https');
 const net = require('node:net');
+const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID, randomInt } = require('node:crypto');
@@ -92,7 +93,10 @@ wss.on('connection', (socket, req) => {
   socket.alive = true;
   socket.on('pong', () => { socket.alive = true; });
   socket.on('error', () => {});
-  send(socket, { type: 'welcome', self: describe(socket), peers: [...room.values()].filter(peer => peer !== previous).map(describe) });
+  const joinUrls = roomKey === 'local-network' ? [...new Set(Object.values(os.networkInterfaces()).flat()
+    .filter(entry => entry.family === 'IPv4' && !entry.internal && isLocal(entry.address))
+    .map(entry => `${tls ? 'https' : 'http'}://${entry.address}:${server.address().port}/`))] : [];
+  send(socket, { type: 'welcome', self: describe(socket), peers: [...room.values()].filter(peer => peer !== previous).map(describe), joinUrls });
   for (const peer of room.values()) if (peer !== previous) send(peer, { type: 'peer-joined', peer: describe(socket) });
   room.set(socket.id, socket);
 

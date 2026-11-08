@@ -11,7 +11,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="AstraDrop home"><span class="brand-mark" aria-hidden="true">a<span>↗</span></span>AstraDrop<span class="brand-dot">.</span></a>
-    <span class="network-badge" id="network"><span class="indicator"></span><span id="network-label">Connecting</span></span>
+    <div class="header-actions"><button type="button" class="action-button" id="add-device">Add device</button><span class="network-badge" id="network"><span class="indicator"></span><span id="network-label">Connecting</span></span></div>
   </header>
   <main>
     <section class="intro" aria-labelledby="headline">
@@ -37,6 +37,12 @@
       <p id="compose-error" class="form-error" role="alert"></p>
       <button class="primary-button" type="submit">Send</button>
     </form>
+  </dialog>
+  <dialog id="join" aria-labelledby="join-title">
+    <div class="section-heading"><h2 id="join-title">Connect a device</h2><button type="button" class="icon-button" id="close-join" aria-label="Close">×</button></div>
+    <p class="compose-note">On your iPad, Xiaomi, or another device, join the same Wi-Fi and open this address in a browser.</p>
+    <div id="join-links"></div>
+    <p id="join-status" class="compose-note" role="status"></p>
   </dialog>
 </body>
 </html>
