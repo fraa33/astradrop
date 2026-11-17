@@ -2,8 +2,16 @@
   "name": "astradrop",
   "version": "0.1.0",
   "private": true,
-  "description": "Local-network browser sharing",
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=20" },
-  "dependencies": { "ws": "^8.18.0" }
+  "description": "Browser file sharing with local and distributed Vercel backends",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/backend.test.js"
+  },
+  "engines": {
+    "node": "24.x"
+  },
+  "dependencies": {
+    "redis": "^6.3.1",
+    "ws": "^8.18.0"
+  }
 }

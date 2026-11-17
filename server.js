@@ -6,13 +6,22 @@ const net = require('node:net');
 const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomUUID, randomInt } = require('node:crypto');
+const { randomUUID, randomInt, createHash } = require('node:crypto');
 const { WebSocketServer, WebSocket } = require('ws');
+const { RedisRooms } = require('./lib/redis-rooms');
+const { attachDistributedSocket } = require('./lib/distributed-socket');
 
 const port = Number(process.env.PORT || 3000);
 const APP_VERSION = '5';
 const trustProxy = process.env.TRUST_PROXY === '1';
 const renderProxy = process.env.TRUST_PROXY === 'render' && process.env.RENDER === 'true';
+const vercel = process.env.VERCEL === '1';
+const namespace = process.env.REDIS_NAMESPACE || [
+  process.env.VERCEL_PROJECT_PRODUCTION_URL || 'astradrop',
+  process.env.VERCEL_ENV || 'local',
+  process.env.VERCEL_ENV === 'preview' ? process.env.VERCEL_GIT_COMMIT_REF || 'preview' : '',
+].join(':');
+const broker = process.env.REDIS_URL ? new RedisRooms(process.env.REDIS_URL, namespace) : null;
 const rooms = new Map();
 const tls = process.env.TLS_CERT && process.env.TLS_KEY ? {
   cert: fs.readFileSync(process.env.TLS_CERT), key: fs.readFileSync(process.env.TLS_KEY),
@@ -29,10 +38,12 @@ const assets = new Map([
   ['/favicon.svg', ['favicon.svg', 'image/svg+xml']],
 ]);
 
-const server = (tls ? https.createServer.bind(https, tls) : http.createServer)((req, res) => {
-  if (req.url.split('?')[0] === '/healthz' && ['GET', 'HEAD'].includes(req.method)) {
-    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(req.method === 'HEAD' ? undefined : '{"status":"ok"}');
+const server = (tls ? https.createServer.bind(https, tls) : http.createServer)(async (req, res) => {
+  if (['/healthz', '/api/ws'].includes(req.url.split('?')[0]) && ['GET', 'HEAD'].includes(req.method)) {
+    let healthy = !vercel || Boolean(broker);
+    try { if (broker) healthy = await broker.health(); } catch { healthy = false; }
+    res.writeHead(healthy ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ status: healthy ? 'ok' : 'backend-unavailable' }));
     return;
   }
   const asset = assets.get(req.url.split('?')[0]);
@@ -71,8 +82,12 @@ server.on('upgrade', (req, socket, head) => {
   try { validOrigin = new URL(req.headers.origin).host === req.headers.host; } catch {}
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch {}
-  if (url?.pathname !== '/ws' || !validOrigin) {
+  if (!['/ws', '/api/ws'].includes(url?.pathname) || !validOrigin) {
     socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+    return;
+  }
+  if (vercel && !broker) {
+    socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\nConfigure REDIS_URL');
     return;
   }
   const token = url.searchParams.get('session');
@@ -85,14 +100,23 @@ wss.on('connection', (socket, req) => {
   socket.appVersion = req.appVersion;
   // Enable only behind a reverse proxy that overwrites X-Forwarded-For.
   const proxyAddress = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
-  const forwarded = renderProxy ? req.headers['x-forwarded-for']
+  const forwarded = vercel ? req.headers['x-vercel-forwarded-for']
+    : renderProxy ? req.headers['x-forwarded-for']
     : trustProxy && (proxyAddress === '127.0.0.1' || proxyAddress === '::1')
       && (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for']);
-  const address = ((forwarded ? forwarded.split(',')[0].trim() : req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
+  const address = ((forwarded ? forwarded.split(',')[0].trim() : vercel ? '' : req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
   if (!net.isIP(address)) return void socket.close(1008, 'Invalid client address');
   // Direct LAN clients have different private IPs; localhost belongs to that LAN too.
   // A public host still groups visitors by their public IP, never by a client-supplied room.
   const roomKey = !forwarded && isLocal(address) ? 'local-network' : address;
+  if (broker) {
+    // Canonicalize equivalent IPv6 spellings and keep raw IPs out of Redis keys.
+    const canonical = roomKey.includes(':') ? new URL(`http://[${roomKey}]/`).hostname : roomKey;
+    const room = createHash('sha256').update(canonical).digest('hex');
+    const joinUrls = roomKey === 'local-network' && !vercel ? localJoinUrls() : [];
+    attachDistributedSocket(socket, req, { broker, room, version: APP_VERSION, joinUrls });
+    return;
+  }
   let room = rooms.get(roomKey);
   if (!room) rooms.set(roomKey, room = new Map());
   const previous = [...room.values()].find(peer => peer.resumeToken === req.resumeToken);
@@ -110,9 +134,7 @@ wss.on('connection', (socket, req) => {
   socket.alive = true;
   socket.on('pong', () => { socket.alive = true; });
   socket.on('error', () => {});
-  const joinUrls = roomKey === 'local-network' ? [...new Set(Object.values(os.networkInterfaces()).flat()
-    .filter(entry => entry.family === 'IPv4' && !entry.internal && isLocal(entry.address))
-    .map(entry => `${tls ? 'https' : 'http'}://${entry.address}:${server.address().port}/`))] : [];
+  const joinUrls = roomKey === 'local-network' ? localJoinUrls() : [];
   send(socket, { type: 'welcome', version: APP_VERSION, self: describe(socket), peers: [...room.values()].filter(peer => peer !== previous).map(describe), joinUrls });
   for (const peer of room.values()) if (peer !== previous) send(peer, { type: 'peer-joined', peer: describe(socket) });
   room.set(socket.id, socket);
@@ -179,4 +201,16 @@ const heartbeat = setInterval(() => {
   }
 }, 30000);
 heartbeat.unref();
-server.listen(port, '0.0.0.0', () => console.log(`AstraDrop listening on ${tls ? 'https' : 'http'}://localhost:${port}`));
+function localJoinUrls() {
+  return [...new Set(Object.values(os.networkInterfaces()).flat()
+    .filter(entry => entry.family === 'IPv4' && !entry.internal && isLocal(entry.address))
+    .map(entry => `${tls ? 'https' : 'http'}://${entry.address}:${server.address().port}/`))];
+}
+
+// Vercel imports the HTTP server and handles listening and WebSocket upgrades.
+// npm start still runs exactly the same app as a standalone local server.
+if (require.main === module) {
+  server.listen(port, '0.0.0.0', () => console.log(`AstraDrop listening on ${tls ? 'https' : 'http'}://localhost:${port}`));
+}
+server.on('close', () => { clearInterval(heartbeat); broker?.close(); });
+module.exports = server;
