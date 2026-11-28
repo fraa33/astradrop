@@ -56,6 +56,13 @@ Seleziona un dispositivo e invia file o testo. Il destinatario deve accettare. W
 
 Limiti: 256 MB per file, 256 MB di memoria per la ricezione e quattro trasferimenti attivi. Mantieni aperte le pagine e salva i file ricevuti prima di chiuderle. Le sessioni interrotte sono conservate per 90 secondi per consentire la riconnessione.
 
+## Risoluzione dei problemi
+
+- **I dispositivi non si vedono:** verifica che siano collegati alla stessa rete e che non usino una rete ospiti con isolamento dei client. Sul sito pubblico, controlla anche VPN e Private Relay: possono far apparire i dispositivi con IP pubblici diversi.
+- **La pagina si apre ma i trasferimenti non partono:** controlla `/healthz`. Su Vercel, una risposta `503` richiede di verificare la configurazione di `REDIS_URL` e la raggiungibilità del database.
+- **Un trasferimento si interrompe:** lascia aperte entrambe le pagine e attendi la riconnessione. La sessione può essere ripresa entro la finestra di 90 secondi; oltre tale limite, prova a inviare nuovamente il file.
+- **La PWA non si installa:** usa un indirizzo HTTPS con certificato attendibile. Il semplice indirizzo HTTP della LAN non è sufficiente per l'installazione.
+
 ## File esclusi dal repository
 
 Dipendenze installate, configurazioni locali, certificati, log, output di deploy e script di avvio specifici del PC non vengono pubblicati. `package-lock.json` rimane incluso per installazioni riproducibili.
