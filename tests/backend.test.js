@@ -83,6 +83,10 @@ test('standalone app still serves assets, discovers peers, and relays text', { t
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   assert.equal((await fetch(`${app.url}/healthz`)).status, 200);
+  const healthHead = await fetch(`${app.url}/healthz`, { method: 'HEAD' });
+  assert.equal(healthHead.status, 200);
+  assert.equal(await healthHead.text(), '');
+  assert.equal((await fetch(`${app.url}/missing-asset`)).status, 404);
   const a = client(t, app);
   const aw = await a.next('welcome');
   const b = client(t, app);
