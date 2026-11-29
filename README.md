@@ -4,6 +4,8 @@ Condividi file e testo tra browser sulla stessa rete. HTML, CSS e JavaScript, No
 
 ## Avvio locale
 
+Usa Node.js 24.x (`node --version` per controllare la versione installata).
+
 ```sh
 npm ci
 npm start
@@ -70,7 +72,10 @@ Dipendenze installate, configurazioni locali, certificati, log, output di deploy
 ## Verifica del backend
 
 ```sh
+npm run check
 npm test
 ```
+
+`npm run check` verifica la sintassi dei file JavaScript senza avviare il server. Non sostituisce i test funzionali.
 
 I test locali controllano avvio, risorse, rilevamento e inoltro. Per eseguire anche i test distribuiti, imposta `REDIS_TEST_URL` verso un Redis di test con TCP e Pub/Sub (database separato dalla produzione), poi esegui `npm test`. In alternativa, `REDIS_TEST_SERVER` puo indicare un eseguibile `redis-server`: il test avvia un server temporaneo senza persistenza. Il test distribuito avvia due processi Node separati e verifica isolamento delle reti, trasferimenti byte per byte, ripresa su un'altra istanza, sessioni concorrenti, scadenze, limite della stanza e indisponibilita di Redis.
