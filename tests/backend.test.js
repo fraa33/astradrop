@@ -100,7 +100,12 @@ test('standalone app still serves assets, discovers peers, and relays text', { t
 
 test('Vercel fails closed without Redis and rejects cross-origin upgrades', { timeout: 15000 }, async t => {
   const app = await startApp(t, { VERCEL: '1' });
-  assert.equal((await fetch(`${app.url}/healthz`)).status, 503);
+  const unhealthy = await fetch(`${app.url}/healthz`);
+  assert.equal(unhealthy.status, 503);
+  assert.deepEqual(await unhealthy.json(), { status: 'backend-unavailable' });
+  const head = await fetch(`${app.url}/healthz`, { method: 'HEAD' });
+  assert.equal(head.status, 503);
+  assert.equal(await head.text(), '');
   assert.equal((await fetch(`${app.url}/api/ws`)).status, 503);
   for (const [origin, expected] of [[app.url, 503], ['https://evil.example', 403]]) {
     const peer = client(t, app, { origin });
