@@ -2,6 +2,8 @@
 
 Condividi file e testo tra browser sulla stessa rete. HTML, CSS e JavaScript, Node.js 24, WebSocket (`ws`) e Redis per il deploy distribuito. Nessuna compilazione richiesta.
 
+**[Apri AstraDrop online](https://astradrop.onrender.com/)**
+
 ## Avvio locale
 
 Usa Node.js 24.x (`node --version` per controllare la versione installata).
