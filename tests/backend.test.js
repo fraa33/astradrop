@@ -252,3 +252,19 @@ test('distributed backend across separate Node processes', {
     assert.equal((await fetch(`${two.url}/healthz`)).status, 503);
   }
 });
+
+
+test('standalone reconnect preserves peer identity and responds to pings', { timeout: 15000 }, async t => {
+  const app = await startApp(t);
+  const original = client(t, app);
+  const first = await original.next('welcome');
+  original.send({ type: 'ping' });
+  assert.equal((await original.next('pong')).type, 'pong');
+  const closed = once(original.socket, 'close');
+  const resumed = client(t, app, { session: original.session });
+  const second = await resumed.next('welcome');
+  assert.equal(second.self.id, first.self.id);
+  assert.equal(second.self.name, first.self.name);
+  assert.equal((await closed)[0], 4001);
+  assert.deepEqual(second.peers, []);
+});
