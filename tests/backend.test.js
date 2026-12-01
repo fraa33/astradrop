@@ -268,3 +268,15 @@ test('standalone reconnect preserves peer identity and responds to pings', { tim
   assert.equal((await closed)[0], 4001);
   assert.deepEqual(second.peers, []);
 });
+
+
+test('standalone rejects WebSocket upgrades outside its routes or origin', { timeout: 15000 }, async t => {
+  const app = await startApp(t);
+  for (const options of [{ endpoint: '/not-ws' }, { origin: 'https://other.example' }]) {
+    const peer = client(t, app, options);
+    const [, response] = await once(peer.socket, 'unexpected-response');
+    assert.equal(response.statusCode, 403);
+    response.resume();
+    peer.socket.terminate();
+  }
+});
