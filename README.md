@@ -52,7 +52,7 @@ La configurazione e i test locali sono inclusi; il deploy effettivo e il test su
 
 Su Vercel viene usato esclusivamente l'header IP `x-vercel-forwarded-for` impostato dalla piattaforma. Le stanze non possono essere selezionate dal browser e un indirizzo mancante o non valido viene rifiutato.
 
-I dispositivi LAN si vedono nella stessa stanza; sul server pubblico vengono raggruppati per IP pubblico. VPN e Private Relay possono separarli.
+I dispositivi LAN si vedono nella stessa stanza; sul server pubblico vengono raggruppati per IP pubblico. VPN e Private Relay possono separarli. Un IP pubblico condiviso non identifica in modo univoco una persona o una rete domestica: controlla sempre il dispositivo destinatario prima di accettare o inviare dati.
 
 ## Trasferimenti
 
@@ -62,6 +62,7 @@ Limiti: 256 MB per file, 256 MB di memoria per la ricezione e quattro trasferime
 
 ## Risoluzione dei problemi
 
+- **Il secondo dispositivo non apre la pagina locale:** usa l'indirizzo LAN mostrato in Add device, non `localhost`, che indica il dispositivo sul quale è aperto il browser. Verifica che il server sia ancora in esecuzione e che il firewall consenta la connessione sulla rete privata.
 - **I dispositivi non si vedono:** verifica che siano collegati alla stessa rete e che non usino una rete ospiti con isolamento dei client. Sul sito pubblico, controlla anche VPN e Private Relay: possono far apparire i dispositivi con IP pubblici diversi.
 - **La pagina si apre ma i trasferimenti non partono:** controlla `/healthz`. Su Vercel, una risposta `503` richiede di verificare la configurazione di `REDIS_URL` e la raggiungibilità del database.
 - **Un trasferimento si interrompe:** lascia aperte entrambe le pagine e attendi la riconnessione. La sessione può essere ripresa entro la finestra di 90 secondi; oltre tale limite, prova a inviare nuovamente il file.
