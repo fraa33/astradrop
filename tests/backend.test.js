@@ -82,6 +82,9 @@ test('standalone app still serves assets, discovers peers, and relays text', { t
   const response = await fetch(app.url);
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal((await fetch(app.url, { method: 'POST' })).status, 404);
   assert.equal((await fetch(`${app.url}/healthz`)).status, 200);
   const healthHead = await fetch(`${app.url}/healthz`, { method: 'HEAD' });
   assert.equal(healthHead.status, 200);
