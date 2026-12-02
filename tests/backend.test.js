@@ -280,3 +280,20 @@ test('standalone rejects WebSocket upgrades outside its routes or origin', { tim
     peer.socket.terminate();
   }
 });
+
+test('static HEAD requests and health aliases preserve response metadata', { timeout: 15000 }, async t => {
+  const app = await startApp(t);
+  const get = await fetch(`${app.url}/app.js`);
+  assert.equal(get.status, 200);
+  assert.match(get.headers.get('content-type'), /javascript/);
+  await get.arrayBuffer();
+  const head = await fetch(`${app.url}/app.js`, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get('content-type'), get.headers.get('content-type'));
+  assert.equal(head.headers.get('cache-control'), 'no-store');
+  assert.equal(await head.text(), '');
+  const alias = await fetch(`${app.url}/api/ws?probe=1`);
+  assert.equal(alias.status, 200);
+  assert.deepEqual(await alias.json(), { status: 'ok' });
+  assert.equal((await fetch(`${app.url}/healthz`, { method: 'POST' })).status, 404);
+});
