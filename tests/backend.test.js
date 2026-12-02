@@ -34,7 +34,12 @@ async function startApp(t, environment = {}) {
   const port = await freePort();
   const child = spawn(process.execPath, ['server.js'], {
     cwd: root, windowsHide: true,
-    env: { ...process.env, REDIS_URL: '', VERCEL: '', TRUST_PROXY: '', RENDER: '', ...environment, PORT: String(port) },
+    env: {
+      ...process.env,
+      REDIS_URL: '', REDIS_NAMESPACE: '', VERCEL: '', TRUST_PROXY: '', RENDER: '',
+      TLS_CERT: '', TLS_KEY: '',
+      ...environment, PORT: String(port),
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
@@ -296,4 +301,21 @@ test('static HEAD requests and health aliases preserve response metadata', { tim
   assert.equal(alias.status, 200);
   assert.deepEqual(await alias.json(), { status: 'ok' });
   assert.equal((await fetch(`${app.url}/healthz`, { method: 'POST' })).status, 404);
+});
+
+
+test('standalone rejects offers between incompatible app versions', { timeout: 15000 }, async t => {
+  const app = await startApp(t);
+  const current = client(t, app);
+  const cw = await current.next('welcome');
+  const old = client(t, app, { version: 'old' });
+  const ow = await old.next('welcome');
+  current.send({ type: 'signal', to: ow.self.id, signal: { kind: 'offer', id: 'version-mismatch' } });
+  const rejection = await current.next('signal', m => m.signal?.id === 'version-mismatch');
+  assert.equal(rejection.from, ow.self.id);
+  assert.equal(rejection.signal.kind, 'reject');
+  assert.match(rejection.signal.reason, /older AstraDrop page/);
+  old.send({ type: 'ping' });
+  await old.next('pong');
+  assert.ok(!old.messages.some(m => m.type === 'signal' && m.from === cw.self.id && m.signal?.id === 'version-mismatch'));
 });
