@@ -6,12 +6,16 @@ Condividi file e testo tra browser sulla stessa rete. HTML, CSS e JavaScript, No
 
 ## Avvio locale
 
-Usa Node.js 24.x (`node --version` per controllare la versione installata).
+Installa Git e Node.js 24.x (`node --version` per controllare la versione installata). Da un terminale:
 
 ```sh
+git clone https://github.com/fraa33/astradrop.git
+cd astradrop
 npm ci
 npm start
 ```
+
+Per fermare il server premi Ctrl+C nel terminale.
 
 Apri `http://localhost:3000`. Sugli altri dispositivi usa l'indirizzo LAN del computer, disponibile in **Add device**. Per installare la PWA serve HTTPS attendibile.
 
@@ -23,7 +27,7 @@ Il server Node gestisce WebSocket, rilevamento dei dispositivi e inoltro dei tra
 
 Il backend supporta istanze multiple tramite Redis: presenza, identita delle sessioni e inoltro dei messaggi sono condivisi. `api/ws.mjs` esporta il server HTTP per Vercel; `vercel.json` pubblica `public`, instrada `/ws` e `/healthz` alla funzione e imposta la regione Francoforte. Il frontend continua a usare lo stesso indirizzo del sito.
 
-1. In Vercel scegli **Add New > Project**, importa la repository privata `fraa33/astradrop` e usa la radice del progetto.
+1. In Vercel scegli **Add New > Project**, importa il repository `fraa33/astradrop` e usa la radice del progetto.
 2. Mantieni il preset **Other**, Node.js **24.x** e **Fluid compute** attivo. La configurazione nel repository imposta la cartella di output `public`; non serve un comando di build personalizzato.
 3. Collega un database Redis dal Marketplace oppure usa un provider esistente. Deve supportare connessioni **TCP/TLS**, **Lua/EVAL** e **Pub/Sub**. Una sola API HTTP REST non basta.
 4. Aggiungi la variabile server **`REDIS_URL`** nelle impostazioni del progetto, usando la connection string del provider, ad esempio `rediss://default:PASSWORD@HOST:6379`. Non mettere questa stringa in file pubblici. Se il provider crea solo variabili con prefissi propri, copia il valore della URL TCP/TLS in `REDIS_URL`.
