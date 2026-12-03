@@ -319,3 +319,14 @@ test('standalone rejects offers between incompatible app versions', { timeout: 1
   await old.next('pong');
   assert.ok(!old.messages.some(m => m.type === 'signal' && m.from === cw.self.id && m.signal?.id === 'version-mismatch'));
 });
+
+
+test('standalone rejects binary WebSocket messages with unsupported-data close code', { timeout: 15000 }, async t => {
+  const app = await startApp(t);
+  const peer = client(t, app);
+  await peer.next('welcome');
+  const closed = once(peer.socket, 'close');
+  peer.socket.send(Buffer.from([1, 2, 3]));
+  const [code] = await closed;
+  assert.equal(code, 1003);
+});
