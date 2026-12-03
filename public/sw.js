@@ -11,14 +11,18 @@ self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin || !ASSETS.some(asset => new URL(asset, self.location.origin).pathname === url.pathname)) return;
   event.respondWith((async () => {
-    const cache = await caches.open(CACHE);
+    let cache;
+    try { cache = await caches.open(CACHE); } catch { /* Cache storage may be unavailable. */ }
     const key = event.request.mode === 'navigate' ? '/' : event.request;
     try {
       const response = await fetch(event.request, { cache: 'no-store' });
-      if (response.ok) await cache.put(key, response.clone());
+      if (response.ok && cache) {
+        try { await cache.put(key, response.clone()); } catch { /* A cache write must not discard a valid response. */ }
+      }
       return response;
     } catch {
-      return await cache.match(key) || Response.error();
+      try { return await cache?.match(key) || Response.error(); }
+      catch { return Response.error(); }
     }
   })());
 });
