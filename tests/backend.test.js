@@ -330,3 +330,15 @@ test('standalone rejects binary WebSocket messages with unsupported-data close c
   const [code] = await closed;
   assert.equal(code, 1003);
 });
+
+
+test('standalone ignores malformed JSON and continues serving the same peer', { timeout: 15000 }, async t => {
+  const app = await startApp(t);
+  const peer = client(t, app);
+  await peer.next('welcome');
+  peer.socket.send('{not-json');
+  peer.send(null);
+  peer.send({ type: 'ping' });
+  assert.equal((await peer.next('pong')).type, 'pong');
+  assert.equal(peer.socket.readyState, WebSocket.OPEN);
+});
