@@ -79,7 +79,10 @@ function isLocal(address) {
 server.on('upgrade', (req, socket, head) => {
   // Origin checking prevents another website from joining a visitor's room.
   let validOrigin = false;
-  try { validOrigin = new URL(req.headers.origin).host === req.headers.host; } catch {}
+  try {
+    const origin = new URL(req.headers.origin);
+    validOrigin = ['http:', 'https:'].includes(origin.protocol) && origin.host === req.headers.host;
+  } catch {}
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch {}
   if (!['/ws', '/api/ws'].includes(url?.pathname) || !validOrigin) {
@@ -108,11 +111,12 @@ wss.on('connection', (socket, req) => {
   if (!net.isIP(address)) return void socket.close(1008, 'Invalid client address');
   // Direct LAN clients have different private IPs; localhost belongs to that LAN too.
   // A public host still groups visitors by their public IP, never by a client-supplied room.
-  const roomKey = !forwarded && isLocal(address) ? 'local-network' : address;
+  // Canonicalize equivalent IPv6 spellings for both standalone and distributed rooms.
+  const canonical = net.isIP(address) === 6 ? new URL(`http://[${address}]/`).hostname : address;
+  const roomKey = !forwarded && isLocal(address) ? 'local-network' : canonical;
   if (broker) {
-    // Canonicalize equivalent IPv6 spellings and keep raw IPs out of Redis keys.
-    const canonical = roomKey.includes(':') ? new URL(`http://[${roomKey}]/`).hostname : roomKey;
-    const room = createHash('sha256').update(canonical).digest('hex');
+    // Keep raw IPs out of Redis keys.
+    const room = createHash('sha256').update(roomKey).digest('hex');
     const joinUrls = roomKey === 'local-network' && !vercel ? localJoinUrls() : [];
     attachDistributedSocket(socket, req, { broker, room, version: APP_VERSION, joinUrls });
     return;
