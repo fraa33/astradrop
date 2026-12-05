@@ -108,12 +108,12 @@ wss.on('connection', (socket, req) => {
     : trustProxy && (proxyAddress === '127.0.0.1' || proxyAddress === '::1')
       && (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for']);
   const address = ((forwarded ? forwarded.split(',')[0].trim() : vercel ? '' : req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
-  if (!net.isIP(address)) return void socket.close(1008, 'Invalid client address');
+  if (!net.isIP(address) || (forwarded && address.includes('%'))) return void socket.close(1008, 'Invalid client address');
   // Direct LAN clients have different private IPs; localhost belongs to that LAN too.
   // A public host still groups visitors by their public IP, never by a client-supplied room.
   // Canonicalize equivalent IPv6 spellings for both standalone and distributed rooms.
-  const canonical = net.isIP(address) === 6 ? new URL(`http://[${address}]/`).hostname : address;
-  const roomKey = !forwarded && isLocal(address) ? 'local-network' : canonical;
+  const canonical = net.isIP(address) === 6 ? new URL(`http://[${address.split('%')[0]}]/`).hostname : address;
+  const roomKey = !forwarded && isLocal(canonical.replace(/^\[|\]$/g, '')) ? 'local-network' : canonical;
   if (broker) {
     // Keep raw IPs out of Redis keys.
     const room = createHash('sha256').update(roomKey).digest('hex');
