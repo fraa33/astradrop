@@ -277,7 +277,7 @@ test('standalone reconnect preserves peer identity and responds to pings', { tim
 
 test('standalone rejects WebSocket upgrades outside its routes or origin', { timeout: 15000 }, async t => {
   const app = await startApp(t);
-  for (const options of [{ endpoint: '/not-ws' }, { origin: 'https://other.example' }]) {
+  for (const options of [{ endpoint: '/not-ws' }, { origin: 'https://other.example' }, { origin: app.url.replace('http:', 'ftp:') }]) {
     const peer = client(t, app, options);
     const [, response] = await once(peer.socket, 'unexpected-response');
     assert.equal(response.statusCode, 403);
@@ -341,4 +341,14 @@ test('standalone ignores malformed JSON and continues serving the same peer', { 
   peer.send({ type: 'ping' });
   assert.equal((await peer.next('pong')).type, 'pong');
   assert.equal(peer.socket.readyState, WebSocket.OPEN);
+});
+
+test('standalone trusted proxy groups equivalent IPv6 addresses without merging distinct IPs', { timeout: 15000 }, async t => {
+  const app = await startApp(t, { TRUST_PROXY: '1' });
+  const a = client(t, app, { extraHeaders: { 'x-forwarded-for': '2001:db8::1' } });
+  const aw = await a.next('welcome');
+  const b = client(t, app, { extraHeaders: { 'x-forwarded-for': '2001:0db8:0:0:0:0:0:1' } });
+  assert.equal((await b.next('welcome')).peers[0].id, aw.self.id);
+  const c = client(t, app, { extraHeaders: { 'x-forwarded-for': '2001:db8::2' } });
+  assert.deepEqual((await c.next('welcome')).peers, []);
 });
