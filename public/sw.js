@@ -9,7 +9,7 @@ self.addEventListener('activate', event => {
 });
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.origin !== self.location.origin || !ASSETS.some(asset => new URL(asset, self.location.origin).pathname === url.pathname)) return;
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin || event.request.headers?.has('range') || !ASSETS.some(asset => new URL(asset, self.location.origin).pathname === url.pathname)) return;
   event.respondWith((async () => {
     let cache;
     try { cache = await caches.open(CACHE); } catch { /* Cache storage may be unavailable. */ }
