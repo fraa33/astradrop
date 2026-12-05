@@ -28,3 +28,8 @@ test('offline requests use the cached asset or return a network error', async ()
   const unavailable = await requestAsset({ open: fail }, fail);
   assert.equal(unavailable.type, 'error');
 });
+
+test('offline cache lookup failures return a network error', async () => {
+  const response = await requestAsset({ open: async () => ({ match: fail }) }, fail);
+  assert.equal(response.type, 'error');
+});
