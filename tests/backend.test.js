@@ -352,3 +352,12 @@ test('standalone trusted proxy groups equivalent IPv6 addresses without merging 
   const c = client(t, app, { extraHeaders: { 'x-forwarded-for': '2001:db8::2' } });
   assert.deepEqual((await c.next('welcome')).peers, []);
 });
+
+test('invalid scoped forwarding addresses are rejected without stopping the server', { timeout: 15000 }, async t => {
+  const app = await startApp(t, { TRUST_PROXY: '1' });
+  const invalid = client(t, app, { extraHeaders: { 'x-forwarded-for': 'fe80::1%eth0' } });
+  assert.equal((await once(invalid.socket, 'close'))[0], 1008);
+  const healthy = client(t, app, { extraHeaders: { 'x-forwarded-for': '2001:db8::1' } });
+  assert.equal((await healthy.next('welcome')).type, 'welcome');
+  assert.equal((await fetch(app.url + '/healthz')).status, 200);
+});
