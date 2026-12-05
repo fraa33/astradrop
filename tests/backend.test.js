@@ -361,3 +361,17 @@ test('invalid scoped forwarding addresses are rejected without stopping the serv
   assert.equal((await healthy.next('welcome')).type, 'welcome');
   assert.equal((await fetch(app.url + '/healthz')).status, 200);
 });
+
+test('repeated Redis subscription cleanup preserves replacement listeners', async () => {
+  const { RedisRooms } = require('../lib/redis-rooms');
+  const broker = new RedisRooms('redis://127.0.0.1:6379', 'cleanup-test');
+  broker.connect = async () => {};
+  const old = await broker.subscribe('room', () => {});
+  old();
+  const replacement = () => {};
+  const stop = await broker.subscribe('room', replacement);
+  old();
+  assert.ok(broker.listeners.get('room').has(replacement));
+  stop();
+  assert.equal(broker.listeners.has('room'), false);
+});
