@@ -44,3 +44,18 @@ test('non-asset, cross-origin, non-GET and range requests bypass the service wor
     assert.equal(requestAsset({ open: fail }, fail, overrides), undefined);
   }
 });
+
+test('direct asset navigation does not overwrite the offline app shell', async () => {
+  const keys = [];
+  const caches = { open: async () => ({ put: async key => keys.push(key), match: async key => {
+    keys.push(key);
+    return new Response('cached');
+  } }) };
+  const asset = { url: 'https://example.test/app.js?v=6', mode: 'navigate' };
+  const page = { url: 'https://example.test/index.html', mode: 'navigate' };
+  await requestAsset(caches, async () => new Response('script'), asset);
+  await requestAsset(caches, async () => new Response('page'), page);
+  await requestAsset(caches, fail, asset);
+  await requestAsset(caches, fail, page);
+  assert.deepEqual(keys.map(key => typeof key === 'string' ? key : key.url), [asset.url, '/', asset.url, '/']);
+});
