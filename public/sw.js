@@ -13,7 +13,8 @@ self.addEventListener('fetch', event => {
   event.respondWith((async () => {
     let cache;
     try { cache = await caches.open(CACHE); } catch { /* Cache storage may be unavailable. */ }
-    const key = event.request.mode === 'navigate' ? '/' : event.request;
+    const isAppPage = url.pathname === '/' || url.pathname === '/index.html';
+    const key = event.request.mode === 'navigate' && isAppPage ? '/' : event.request;
     try {
       const response = await fetch(event.request, { cache: 'no-store' });
       if (response.ok && cache) {
